@@ -1,0 +1,14 @@
+<!DOCTYPE html><html lang="vi"><body style="font-family:Arial,sans-serif;color:#222;max-width:560px;margin:auto">
+<h2 style="color:#0d6b73">Kết quả học tập</h2>
+<p>Xin chào <b>{{ student }}</b>,</p>
+<p>Trung tâm gửi bạn kết quả lớp <b>{{ klass }}</b> – {{ course }}.</p>
+<table cellpadding="8" style="border-collapse:collapse;width:100%">
+<tr style="background:#eef4f5"><td>Chuyên cần ({{ attended }}/{{ total }} buổi)</td><td align="right">{{ "%.1f"|format(grade.attendance_score) }}</td></tr>
+<tr><td>Quiz / Kỹ năng</td><td align="right">{{ "%.1f"|format(grade.quiz_score) }}</td></tr>
+<tr style="background:#eef4f5"><td>Giữa kỳ</td><td align="right">{{ "%.1f"|format(grade.midterm_score) }}</td></tr>
+<tr><td>Cuối kỳ</td><td align="right">{{ "%.1f"|format(grade.final_score) }}</td></tr>
+<tr style="background:#d9eef0"><td><b>Tổng kết</b></td><td align="right"><b>{{ "%.1f"|format(grade.total_score) }} – {{ grade.grade_rank }}</b></td></tr>
+</table>
+{% if band %}<p>Quy đổi tham khảo: IELTS band {{ band }}</p>{% endif %}
+{% if grade.teacher_comment %}<p><b>Nhận xét của giảng viên:</b><br>{{ grade.teacher_comment }}</p>{% endif %}
+<p style="color:#777;font-size:12px">Email tự động từ hệ thống quản lý trung tâm.</p></body></html>

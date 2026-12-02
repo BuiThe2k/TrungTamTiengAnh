@@ -1,0 +1,46 @@
+@startuml
+actor "Giáo vụ / Kế toán" as Staff
+participant "React UI\n(Classes / Tuitions)" as UI
+participant "FastAPI Router" as Router
+participant "EnrollmentService /\nTuitionService" as Svc
+participant "SchoolClass / Enrollment\n/ Tuition (Domain)" as Dom
+participant "IUnitOfWork &\nRepositories" as Repo
+database "MySQL 8.0 (InnoDB)" as DB
+
+== 1. Ghi danh ACID (kèm Row Lock) & Chuyển lớp ==
+Staff -> UI : Ghi danh mới hoặc Chuyển lớp (transfer)
+UI -> Router : POST /classes/{cid}/enroll hoặc /enrollments/{eid}/transfer
+Router -> Svc : enroll(...) / transfer(...)
+Svc -> Repo : classes.get_for_update(target_class_id)
+Repo -> DB : SELECT ... FOR UPDATE (classes)
+Svc -> Dom : target_cls.ensure_can_enroll(active_count)
+alt Chuyển lớp (transfer)
+  Svc -> Dom : src.mark_dropped() -> tuition.forgive_remaining_balance()
+  note right of Dom : Chuyển số tiền đã đóng thành\ndiscount đối trừ ở lớp đích
+end
+Svc -> Repo : Upsert Enrollment + Tuition + Grade + LearningPath(IN_PROGRESS)
+Svc -> Repo : uow.commit() (lỗi -> uow.rollback())
+Repo -> DB : COMMIT giao dịch nguyên tử
+Router --> UI : HTTP 201 / 200 (enrollment_id, tuition_id)
+
+== 2. Thu học phí đa đợt, Hoàn phí (REFUND) & Hủy phiếu (VOID) ==
+Staff -> UI : Thu tiền / Hoàn phí / Hủy phiếu thu sai
+UI -> Router : POST /tuitions/{id}/transactions | /refund | /transactions/{tx_id}/void
+Router -> Svc : pay() / refund() / void_transaction()
+Svc -> Repo : tuitions.get_for_update(tid) & tx.get_for_update(tx_id)
+Repo -> DB : SELECT ... FOR UPDATE
+alt Thu tiền (PAYMENT)
+  Svc -> Dom : tuition.apply_payment(amount)
+else Hoàn phí / Hủy phiếu (REFUND / VOID)
+  Svc -> Dom : orig.ensure_voidable() & tuition.reverse_payment(amount)
+end
+alt Vi phạm số dư hoặc phiếu không hợp lệ
+  Dom --> Svc : raise DomainError
+  Svc -> Repo : uow.rollback()
+  Router --> UI : HTTP 400 Bad Request
+else Hợp lệ
+  Svc -> Repo : tx.create(PaymentTransaction [AppendOnly]) & uow.commit()
+  Repo -> DB : INSERT payment_transactions (PT/HT/HUY) & COMMIT
+  Router --> UI : HTTP 201 (receipt_code, tuition)
+end
+@enduml

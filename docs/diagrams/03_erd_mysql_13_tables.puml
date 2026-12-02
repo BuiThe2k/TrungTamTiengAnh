@@ -1,0 +1,190 @@
+@startuml
+' HTTT24 ERD - 16 bảng nghiệp vụ & AI 3NF + 1 bảng kỹ thuật rate_limit_hits
+hide circle
+skinparam linetype ortho
+
+entity "users" as users {
+  * id : INT <<PK>>
+  --
+  * username : VARCHAR(50) <<UQ>>
+  * email : VARCHAR(120) <<UQ>>
+  * role : ENUM
+  * is_active : BOOLEAN
+  * token_version : INT
+}
+
+entity "students" as students {
+  * id : INT <<PK>>
+  --
+  * user_id : INT <<FK, UQ>>
+  * student_code : VARCHAR(20) <<UQ>>
+  * roadmap_track : VARCHAR(30)
+  * status : ENUM
+}
+
+entity "teachers" as teachers {
+  * id : INT <<PK>>
+  --
+  * user_id : INT <<FK, UQ>>
+  * teacher_code : VARCHAR(20) <<UQ>>
+  * specialization : VARCHAR(50)
+}
+
+entity "rooms" as rooms {
+  * id : INT <<PK>>
+  --
+  * room_code : VARCHAR(20) <<UQ>>
+  * capacity : INT <<CHECK>>
+  * status : ENUM
+}
+
+entity "courses" as courses {
+  * id : INT <<PK>>
+  --
+  * course_code : VARCHAR(20) <<UQ>>
+  * category : ENUM
+  * roadmap_track : VARCHAR(30)
+  * level_order : INT
+  target_cefr_or_band : VARCHAR(30) <<NULL>>
+  description : TEXT <<NULL>>
+}
+
+entity "learning_paths" as paths {
+  * id : INT <<PK>>
+  --
+  * student_id : INT <<FK>>
+  * course_id : INT <<FK>>
+  * status : ENUM
+}
+
+entity "classes" as classes {
+  * id : INT <<PK>>
+  --
+  * class_code : VARCHAR(30) <<UQ>>
+  * course_id : INT <<FK>>
+  * teacher_id : INT <<FK>>
+  * default_room_id : INT <<FK>>
+}
+
+entity "class_schedules" as schedules {
+  * id : INT <<PK>>
+  --
+  * class_id : INT <<FK>>
+  * room_id : INT <<FK>>
+  * day_of_week : INT <<2..8>>
+  * start_time : TIME
+  * end_time : TIME
+}
+
+entity "schedule_exceptions" as sched_exc {
+  * id : INT <<PK>>
+  --
+  * schedule_id : INT <<FK>>
+  * original_date : DATE
+  * exception_type : ENUM
+  new_date : DATE <<NULL>>
+  new_room_id : INT <<FK, NULL>>
+}
+
+entity "enrollments" as enrollments {
+  * id : INT <<PK>>
+  --
+  * student_id : INT <<FK>>
+  * class_id : INT <<FK>>
+  * attended_sessions : INT
+  * status : ENUM
+}
+
+entity "attendances" as attendances {
+  * id : INT <<PK>>
+  --
+  * enrollment_id : INT <<FK>>
+  * session_date : DATE
+  * status : ENUM
+  * recorded_by : INT <<FK>>
+}
+
+entity "tuitions" as tuitions {
+  * id : INT <<PK>>
+  --
+  * enrollment_id : INT <<FK, UQ>>
+  * total_amount : DECIMAL
+  * paid_amount : DECIMAL
+  * due_date : DATE
+  * payment_status : ENUM
+}
+
+entity "payment_transactions" as tx {
+  * id : INT <<PK>>
+  --
+  * tuition_id : INT <<FK>>
+  * collected_by : INT <<FK>>
+  * receipt_code : VARCHAR(30) <<UQ>>
+  * amount : DECIMAL <<CHECK>>
+  * tx_type : ENUM
+  void_of_id : INT <<FK, NULL>>
+  * paid_at : DATETIME
+}
+
+entity "grades" as grades {
+  * id : INT <<PK>>
+  --
+  * enrollment_id : INT <<FK, UQ>>
+  * total_score : FLOAT <<0..10>>
+  grade_rank : VARCHAR(20)
+  skill_scores : JSON <<NULL>>
+}
+
+entity "email_logs" as emails {
+  * id : INT <<PK>>
+  --
+  * student_id : INT <<FK>>
+  enrollment_id : INT <<FK, NULL>>
+  * email_type : ENUM
+  * status : ENUM
+}
+
+entity "ai_interaction_logs" as ai_logs {
+  * id : INT <<PK>>
+  --
+  * user_id : INT <<FK>>
+  student_id : INT <<FK, NULL>>
+  * feature : ENUM
+  * provider : VARCHAR(40)
+  * model : VARCHAR(60)
+  * status : ENUM
+  token_usage : INT <<NULL>>
+}
+
+entity "rate_limit_hits" as rate_limits {
+  * id : INT <<PK>>
+  --
+  * bucket_key : VARCHAR(180) <<IDX>>
+  * hit_at_ms : BIGINT <<IDX>>
+}
+
+users ||--o| students
+users ||--o| teachers
+users ||--o{ ai_logs
+students ||--o{ ai_logs
+students ||--o{ paths
+courses ||--o{ paths
+courses ||--o{ classes
+teachers ||--o{ classes
+rooms ||--o{ classes
+classes ||--o{ schedules
+rooms ||--o{ schedules
+schedules ||--o{ sched_exc
+rooms ||--o{ sched_exc : new_room
+students ||--o{ enrollments
+classes ||--o{ enrollments
+enrollments ||--o{ attendances
+users ||--o{ attendances : recorded_by
+enrollments ||--|| tuitions
+tuitions ||--o{ tx
+tx |o--o{ tx : void_of
+users ||--o{ tx : collected_by
+enrollments ||--|| grades
+students ||--o{ emails
+enrollments ||--o{ emails
+@enduml

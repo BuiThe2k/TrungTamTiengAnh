@@ -1,0 +1,105 @@
+@startuml
+left to right direction
+skinparam packageStyle rectangle
+
+actor "ADMIN\n(Quản trị viên)" as Admin
+actor "STAFF\n(Giáo vụ / Kế toán)" as Staff
+actor "TEACHER\n(Giảng viên)" as Teacher
+actor "STUDENT\n(Học viên)" as Student
+actor "SMTP Email\nServer" as Smtp
+actor "AI Provider\n(OpenAI / Fallback)" as AIExt
+
+rectangle "Hệ thống Quản lý Trung tâm Tiếng Anh (HTTT24)" {
+  package "Xác thực & Quản trị hệ thống" {
+    usecase "UC-01: Đăng nhập & Cấp JWT\n(Rate limit + /auth/config)" as UC01
+    usecase "UC-02: Đổi mật khẩu & Đăng xuất\n(Thu hồi token_version)" as UC02
+    usecase "UC-03: Quản lý Tài khoản (/users)\nKhóa / Mở khóa / Đặt lại MK" as UC03
+    usecase "UC-04: Quản lý Giảng viên (/teachers)" as UC04
+    usecase "UC-05: Quản lý Phòng học (/rooms)" as UC05
+    usecase "UC-06: Quản lý Khóa học (/courses)\n& Ngữ cảnh chuẩn đầu ra" as UC06
+  }
+
+  package "Học vụ, Lộ trình & Xếp lịch" {
+    usecase "UC-07: Quản lý Học viên (/students)\n& Xuất CSV" as UC07
+    usecase "UC-08: Sinh & Theo dõi Lộ trình\nIdempotent (/roadmap/generate)" as UC08
+    usecase "UC-09: Quản lý Lớp học (/classes)\n& Bảo vệ sĩ số max_students" as UC09
+    usecase "UC-10: Ghi danh ACID (/enroll),\nHủy ghi danh & Chuyển lớp" as UC10
+    usecase "UC-11: Xếp lịch chống xung đột\n& Ngoại lệ nghỉ / dạy bù" as UC11
+  }
+
+  package "Tài chính, Điểm danh, Bảng điểm & Thông báo" {
+    usecase "UC-12: Thu học phí đa đợt,\nHoàn phí (REFUND) & Hủy phiếu (VOID)" as UC12
+    usecase "UC-13: In phiếu giao dịch\n& Xuất CSV công nợ" as UC13
+    usecase "UC-14: Điểm danh theo từng buổi\n(/attendance/bulk)" as UC14
+    usecase "UC-15: Chấm điểm đa hình\n(Strategy+Factory) & Mở khóa lộ trình" as UC15
+    usecase "UC-16: Gửi Email Bảng điểm /\nNhắc phí nền (HTTP 202)" as UC16
+    usecase "UC-17: Theo dõi Email Logs,\nThu hồi PENDING kẹt & Retry" as UC17
+    usecase "UC-18: Xem Dashboard Doanh thu,\nPhổ điểm & Công nợ quá hạn" as UC18
+  }
+
+  package "Cổng Tự phục vụ Học viên (Chống IDOR)" {
+    usecase "UC-19: Xem TKB cá nhân (/me/timetable)" as UC19
+    usecase "UC-20: Xem Lộ trình (/me/roadmap)" as UC20
+    usecase "UC-21: Xem Bảng điểm & Học phí\ncá nhân (/me/grades, /me/tuitions)" as UC21
+  }
+
+  package "Trợ lý AI Copilot (Sẵn sàng LLM & Audit)" {
+    usecase "UC-22: AI Tư vấn Lộ trình học\n(/ai/students/{id}/roadmap-advice,\n/ai/me/roadmap-advice)" as UC22
+    usecase "UC-23: AI Gợi ý Nhận xét Bảng điểm\n& Phân tích Rủi ro Lớp học" as UC23
+    usecase "UC-24: Theo dõi AI Logs (/ai/logs)" as UC24
+  }
+}
+
+Admin --> UC01
+Staff --> UC01
+Teacher --> UC01
+Student --> UC01
+
+Admin --> UC02
+Staff --> UC02
+Teacher --> UC02
+Student --> UC02
+
+Admin --> UC03
+Admin --> UC04
+Admin --> UC05
+Admin --> UC06
+Admin --> UC18
+Admin --> UC24
+
+Staff --> UC04
+Staff --> UC05
+Staff --> UC07
+Staff --> UC08
+Staff --> UC09
+Staff --> UC10
+Staff --> UC11
+Staff --> UC12
+Staff --> UC13
+Staff --> UC14
+Staff --> UC15
+Staff --> UC16
+Staff --> UC17
+Staff --> UC18
+Staff --> UC22
+Staff --> UC23
+Staff --> UC24
+
+Teacher --> UC09
+Teacher --> UC11
+Teacher --> UC14
+Teacher --> UC15
+Teacher --> UC16
+Teacher --> UC23
+
+Student --> UC19
+Student --> UC20
+Student --> UC21
+Student --> UC22
+
+UC16 ..> Smtp : gửi HTML SMTP
+UC17 ..> UC16 : <<extend>>\nRetry / Thu hồi
+UC14 ..> UC15 : <<include>>\nĐồng bộ CC & tổng kết
+UC22 ..> AIExt : gọi / Fallback
+UC23 ..> AIExt : gọi / Fallback
+@enduml

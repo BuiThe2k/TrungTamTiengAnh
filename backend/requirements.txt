@@ -1,0 +1,13 @@
+fastapi>=0.110
+uvicorn[standard]
+sqlalchemy>=2.0
+pymysql
+alembic
+pydantic>=2
+pydantic-settings
+email-validator
+pyjwt
+bcrypt
+jinja2
+pytest
+httpx

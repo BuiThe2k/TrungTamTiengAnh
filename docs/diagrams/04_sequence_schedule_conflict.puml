@@ -1,0 +1,47 @@
+@startuml
+actor "Giáo vụ (STAFF)" as Staff
+participant "React FullCalendar" as UI
+participant "Router /schedules" as Router
+participant "ScheduleConflictService" as Svc
+participant "SchoolClass / Room\n(Rich Domain)" as Dom
+participant "IUnitOfWork &\nRepositories" as Repo
+database "MySQL 8.0" as DB
+
+== Xếp lịch lặp tuần có khóa hàng chống Race Condition ==
+Staff -> UI : Chọn lớp, phòng, thứ, khung giờ
+UI -> Router : POST /api/v1/schedules
+Router -> Svc : create(None, class_id, day, start, end, room_id)
+Svc -> Repo : classes.get_for_update(class_id)
+Repo -> DB : SELECT ... FOR UPDATE (classes)
+Svc -> Repo : schedules.same_day(day) & rooms.get_by_id(room_id)
+Svc -> Dom : room.availability_issues(cls.max_students)\n& cls.overlaps_period(other) & probe.overlaps_with(s)
+
+alt Phòng MAINTENANCE / giờ sai / thiếu sức chứa
+  Svc --> Router : raise DomainError
+  Router --> UI : HTTP 400 Bad Request
+  UI --> Staff : Thông báo lỗi ràng buộc phòng/giờ
+else Trùng phòng hoặc Trùng giảng viên cùng khoảng ngày
+  Svc --> Router : raise ConflictError(conflicts[])
+  Router --> UI : HTTP 409 Conflict + conflicts[]
+  UI --> Staff : Hiện ConflictAlertModal chi tiết
+else Hợp lệ, không xung đột
+  Svc -> Repo : schedules.create(ClassSchedule) & uow.commit()
+  Repo -> DB : INSERT class_schedules & COMMIT
+  Router --> UI : HTTP 201 ScheduleOut (kèm fullcalendar_day)
+  UI --> Staff : Cập nhật sự kiện trên FullCalendar
+end
+
+== Thêm ngoại lệ nghỉ lễ / dạy bù buổi lẻ ==
+Staff -> UI : Chọn ca học -> Thêm ngoại lệ (CANCELLED / RESCHEDULED)
+UI -> Router : POST /api/v1/schedules/{sid}/exceptions
+Router -> Svc : add_exception(None, sid, original_date, type, ...)
+Svc -> Repo : exceptions.find_by_schedule_and_date(sid, original_date)
+alt Đã có ngoại lệ cho ngày gốc hoặc phòng bù không hợp lệ
+  Svc --> Router : raise DomainError
+  Router --> UI : HTTP 400 Bad Request
+else Hợp lệ
+  Svc -> Repo : exceptions.create(ScheduleException) & uow.commit()
+  Repo -> DB : INSERT schedule_exceptions & COMMIT
+  Router --> UI : HTTP 201 ScheduleExceptionOut
+end
+@enduml

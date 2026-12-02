@@ -1,0 +1,53 @@
+@startuml
+title Biểu đồ Hoạt động 2: Điểm danh, Chấm điểm, Email 202 & AI Copilot (HTTT24)
+
+|Giảng viên / Giáo vụ|
+start
+:Chọn lớp trên GradesPage;
+
+|Attendance & GradingService|
+:Lưu điểm danh từng buổi (/attendance/bulk);
+:Đếm PRESENT + LATE -> đồng bộ Enrollment.attended_sessions;
+:Nhập Quiz / Giữa kỳ / Cuối kỳ / skill_scores & Nhận xét;
+:Gọi Grade.recalculate() qua GradingStrategyFactory\n(Academic / Communication / Kids English);
+if (total_score >= passing_score VÀ final_score > 0?) then (Đạt)
+  :Chuyển LearningPath -> COMPLETED\nvà Enrollment -> COMPLETED;
+else (Chưa đạt / Đang học)
+  :Giữ IN_PROGRESS / ACTIVE;
+endif
+:Commit CSDL qua IUnitOfWork;
+
+|Notification & Background Worker|
+if (Yêu cầu gửi Email bảng điểm?) then (Có)
+  :Ghi EmailLog = PENDING & trả HTTP 202 ngay lập tức;
+  fork
+    :BackgroundTasks render Jinja2 HTML & gửi SMTP;
+    if (Gửi thành công?) then (OK)
+      :Cập nhật EmailLog = SENT;
+    else (Lỗi SMTP)
+      :Cập nhật EmailLog = FAILED (ghi error_message);
+    endif
+  fork again
+    :Startup / email_worker.py / nút Thu hồi\nchuyển PENDING > 10 phút sang FAILED để Retry;
+  end fork
+endif
+
+|AI Copilot (Student / Teacher / Staff)|
+if (Yêu cầu Tư vấn lộ trình / Gợi ý nhận xét / Rủi ro?) then (Có)
+  :Kiểm tra RBAC / chống IDOR & ai_limiter;
+  if (Vượt quota AI / giờ?) then (Vượt)
+    :Trả HTTP 429 Too Many Requests;
+    stop
+  endif
+  :Thu thập ngữ cảnh học vụ an toàn;
+  :Gọi async IAIProvider.complete();
+  if (LLM ngoài thành công?) then (Có)
+    :Nhận phản hồi (status = SUCCESS);
+  else (Lỗi / Chưa đặt Key)
+    :Chuyển sang RuleBasedFallbackAIProvider (status = FALLBACK);
+  endif
+  :Lưu AIInteractionLog & hiển thị trên UI;
+endif
+
+stop
+@enduml

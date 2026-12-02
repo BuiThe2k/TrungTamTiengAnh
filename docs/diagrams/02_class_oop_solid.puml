@@ -1,0 +1,269 @@
+@startuml
+skinparam classAttributeIconSize 0
+left to right direction
+
+package "Domain Models & Mixins (16 Entities)" {
+  abstract class CreatedAtMixin {
+    +id: int
+    +created_at: datetime
+  }
+  abstract class TimestampMixin {
+    +updated_at: datetime
+  }
+  CreatedAtMixin <|-- TimestampMixin
+
+  class User {
+    +username: str
+    +email: str
+    +role: Role
+    +is_active: bool
+    +token_version: int
+    +set_active(active: bool): void
+    +set_password_hash(hash: str): void
+    +revoke_sessions(): void
+  }
+  class Student {
+    +student_code: str
+    +placement_score: float?
+    +target_goal: str?
+    +roadmap_track: str
+  }
+  class Teacher {
+    +teacher_code: str
+    +specialization: str
+    +hourly_rate: Decimal
+  }
+  class Room {
+    +room_code: str
+    +capacity: int
+    +status: RoomStatus
+    +availability_issues(max_students): tuple
+    +ensure_available_for(max_students): void
+  }
+  class Course {
+    +course_code: str
+    +category: CourseCategory
+    +roadmap_track: str
+    +level_order: int
+    +target_cefr_or_band: str?
+    +description: str?
+  }
+  class LearningPath {
+    +status: PathStatus
+    +completed_at: datetime?
+    +transition(status: PathStatus): void
+  }
+  class SchoolClass {
+    +class_code: str
+    +start_date: date
+    +end_date: date
+    +max_students: int
+    +overlaps_period(other): bool
+    +ensure_can_enroll(active_count): void
+    +{static} ensure_valid_schedule(...): void
+  }
+  class ClassSchedule {
+    +day_of_week: int
+    +start_time: time
+    +end_time: time
+    +overlaps_with(other): bool
+    +fullcalendar_day(): int
+  }
+  class ScheduleException {
+    +original_date: date
+    +exception_type: ExceptionType
+    +new_date: date?
+  }
+  class Enrollment {
+    +attended_sessions: int
+    +total_sessions: int
+    +status: EnrollStatus
+    +mark_dropped(): void
+    +reactivate(...): void
+    +record_attendance_count(n): void
+  }
+  class Attendance {
+    +session_date: date
+    +status: AttendanceStatus
+  }
+  class Tuition {
+    +total_amount: Decimal
+    +discount_amount: Decimal
+    +paid_amount: Decimal
+    +due_date: date
+    +payment_status: PaymentStatus
+    +net_amount(): Decimal
+    +remaining_balance(): Decimal
+    +is_overdue(today): bool
+    +apply_payment(amount): void
+    +reverse_payment(amount): void
+    +forgive_remaining_balance(): void
+    +reset_for_enrollment(...): void
+  }
+  class PaymentTransaction {
+    +receipt_code: str
+    +amount: Decimal
+    +tx_type: TxType
+    +void_of_id: int?
+    +ensure_voidable(): void
+  }
+  class Grade {
+    +attendance_score: float
+    +quiz_score: float
+    +midterm_score: float
+    +final_score: float
+    +total_score: float
+    +grade_rank: str?
+    +skill_scores: dict?
+    +reset(): void
+    +apply_scores(...): void
+    +recalculate(course, attended, total): bool
+  }
+  class EmailLog {
+    +recipient: str
+    +email_type: EmailType
+    +status: EmailStatus
+  }
+  class AIInteractionLog {
+    +feature: AIFeature
+    +provider: str
+    +model: str
+    +status: AIStatus
+    +latency_ms: int
+    +token_usage: int?
+  }
+  class RateLimitHit {
+    +bucket_key: str
+    +hit_at_ms: int
+  }
+
+  TimestampMixin <|-- User
+  TimestampMixin <|-- Student
+  TimestampMixin <|-- Teacher
+  TimestampMixin <|-- Room
+  TimestampMixin <|-- Course
+  TimestampMixin <|-- LearningPath
+  TimestampMixin <|-- SchoolClass
+  TimestampMixin <|-- ClassSchedule
+  TimestampMixin <|-- ScheduleException
+  TimestampMixin <|-- Enrollment
+  TimestampMixin <|-- Attendance
+  TimestampMixin <|-- Tuition
+  TimestampMixin <|-- Grade
+  CreatedAtMixin <|-- PaymentTransaction
+  CreatedAtMixin <|-- EmailLog
+  CreatedAtMixin <|-- AIInteractionLog
+
+  User "1" -- "0..1" Student : user_id
+  User "1" -- "0..1" Teacher : user_id
+  Enrollment "1" -- "0..1" Tuition
+  Enrollment "1" -- "0..1" Grade
+  Enrollment "1" -- "0..*" Attendance
+  ClassSchedule "1" -- "0..*" ScheduleException
+  Tuition "1" -- "0..*" PaymentTransaction
+}
+
+package "Strategy + Factory (OCP / LSP)" {
+  interface IGradingStrategy {
+    +calculate_total(grade): float
+    +classify_rank(total): str
+  }
+  class AcademicEnglishGrading
+  class CommunicationGrading
+  class KidsEnglishGrading
+  class GradingStrategyFactory {
+    +{static} create(category): IGradingStrategy
+  }
+  IGradingStrategy <|.. AcademicEnglishGrading
+  IGradingStrategy <|.. CommunicationGrading
+  IGradingStrategy <|.. KidsEnglishGrading
+  GradingStrategyFactory ..> IGradingStrategy
+  Grade ..> GradingStrategyFactory
+}
+
+package "Unit of Work & ISP Repositories" {
+  interface IUnitOfWork {
+    +commit(): void
+    +rollback(): void
+    +flush(): void
+  }
+  class SqlAlchemyUnitOfWork
+  IUnitOfWork <|.. SqlAlchemyUnitOfWork
+
+  interface "IReadRepository<T>" as IRead {
+    +get_by_id(id): T?
+    +list_all(): list[T]
+  }
+  interface "IAppendOnlyRepository<T>" as IAppend {
+    +create(obj): T
+  }
+  interface "ICrudRepository<T>" as ICrud {
+    +update(obj): T
+    +delete(obj): void
+  }
+  IRead <|-- IAppend
+  IAppend <|-- ICrud
+  class UserRepository
+  class StudentRepository
+  class ClassRepository
+  class ScheduleRepository
+  class EnrollmentRepository
+  class AttendanceRepository
+  class TuitionRepository
+  class PaymentTransactionRepository
+  class EmailLogRepository
+  class AIInteractionLogRepository
+  ICrud <|.. UserRepository
+  ICrud <|.. StudentRepository
+  ICrud <|.. ClassRepository
+  ICrud <|.. ScheduleRepository
+  ICrud <|.. AttendanceRepository
+  IAppend <|.. EnrollmentRepository
+  IAppend <|.. TuitionRepository
+  IAppend <|.. PaymentTransactionRepository
+  IAppend <|.. EmailLogRepository
+  IAppend <|.. AIInteractionLogRepository
+}
+
+package "Application Services & DIP Providers" {
+  interface INotificationChannel {
+    +send(to, subject, html): void
+  }
+  class SmtpEmailChannel
+  class ConsoleChannel
+  INotificationChannel <|.. SmtpEmailChannel
+  INotificationChannel <|.. ConsoleChannel
+
+  interface IAIProvider {
+    +complete(req): AIResponse
+    +stream(req): AsyncIterator[str]
+  }
+  class OpenAICompatibleAIProvider
+  class RuleBasedFallbackAIProvider
+  IAIProvider <|.. OpenAICompatibleAIProvider
+  IAIProvider <|.. RuleBasedFallbackAIProvider
+
+  class UserAccountService
+  class TeacherService
+  class AcademicCatalogService
+  class StudentPortalService
+  class EnrollmentService
+  class ScheduleConflictService
+  class TuitionService
+  class GradingService
+  class AttendanceService
+  class NotificationService
+  class ReportService
+  class AICopilotService
+
+  NotificationService --> INotificationChannel : DIP
+  AICopilotService --> IAIProvider : DIP
+  AICopilotService --> StudentPortalService
+  AICopilotService --> IUnitOfWork
+  EnrollmentService --> IUnitOfWork
+  TuitionService --> IUnitOfWork
+  GradingService --> IUnitOfWork
+  AttendanceService --> GradingService
+  ScheduleConflictService --> IScheduleRepository
+}
+@enduml

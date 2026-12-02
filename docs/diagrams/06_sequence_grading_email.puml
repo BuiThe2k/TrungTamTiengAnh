@@ -1,0 +1,48 @@
+@startuml
+actor "Giảng viên / Giáo vụ" as User
+participant "React Gradebook\n/ EmailLogs" as UI
+participant "Router /classes & /grades\n& /notifications" as Router
+participant "AttendanceService /\nGradingService" as GradeSvc
+participant "Grade & Factory\n(Domain/Strategy)" as Dom
+participant "NotificationService\n& BackgroundTasks" as NotifSvc
+participant "INotificationChannel\n(SMTP / Console)" as Mail
+database "MySQL 8.0" as DB
+
+== 1. Điểm danh buổi học & Tự động tính điểm (Strategy + Factory) ==
+User -> UI : Chấm điểm danh theo ngày -> Lưu
+UI -> Router : POST /api/v1/classes/{cid}/attendance/bulk
+Router -> GradeSvc : AttendanceService.mark_bulk(...)
+GradeSvc -> DB : UPSERT attendances & đếm số buổi PRESENT/LATE
+GradeSvc -> Dom : grade.recalculate(course, attended, total)
+Dom -> Dom : GradingStrategyFactory.create(course.category)\ncalculate_total() & classify_rank()
+alt total_score >= passing_score và final_score > 0
+  GradeSvc -> DB : Cập nhật LearningPath -> COMPLETED & Enrollment -> COMPLETED
+end
+GradeSvc -> DB : uow.commit()
+Router --> UI : HTTP 200 AttendanceOut[]
+
+User -> UI : Nhập Quiz / GK / CK / skill_scores / Nhận xét -> Lưu
+UI -> Router : PUT /api/v1/grades/{eid}
+Router -> GradeSvc : GradingService.save_scores(...)
+GradeSvc -> Dom : grade.apply_scores(...) & recalculate(...)
+GradeSvc -> DB : uow.commit()
+Router --> UI : HTTP 200 GradeOut
+
+== 2. Gửi Email nền HTTP 202, Thu hồi kẹt & Worker ==
+User -> UI : Bấm "Gửi Email bảng điểm"
+UI -> Router : POST /api/v1/notifications/send-grades
+Router -> NotifSvc : queue_grade_report(eid)
+NotifSvc -> DB : INSERT email_logs (PENDING) & COMMIT
+Router -> Router : bg.add_task(_deliver_task, log_id, channel)
+Router --> UI : HTTP 202 QueuedEmailOut (không chờ SMTP)
+
+par Chạy nền (BackgroundTasks hoặc scripts/email_worker.py)
+  NotifSvc -> NotifSvc : Render Jinja2 HTML (grade_report.html)
+  NotifSvc -> Mail : send(recipient, subject, html)
+  alt Gửi thành công
+    NotifSvc -> DB : UPDATE email_logs -> SENT
+  else Lỗi SMTP / Mạng
+    NotifSvc -> DB : UPDATE email_logs -> FAILED (error_message)
+  end
+end
+@enduml

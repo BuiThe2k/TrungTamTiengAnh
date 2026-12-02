@@ -1,0 +1,52 @@
+@startuml
+title Biểu đồ Hoạt động 1: Đăng nhập RBAC, Xếp lịch & Thu học phí (HTTT24)
+
+|Người dùng|
+start
+:Nhập username & password trên LoginPage;
+
+|Backend Auth & Security|
+:Kiểm tra SlidingWindowRateLimiter (login_limiter);
+if (Vượt quá 5 lần sai?) then (Có)
+  :Trả HTTP 429 kèm Retry-After;
+  stop
+else (Chưa vượt)
+  :Verify Bcrypt & kiểm tra User.is_active;
+  if (Sai mật khẩu hoặc bị khóa?) then (Sai / Khóa)
+    :Ghi failure & trả HTTP 401 / 403;
+    stop
+  else (Hợp lệ)
+    :Reset bộ đếm & cấp JWT chứa role + token_version;
+  endif
+endif
+
+|Giáo vụ (STAFF)|
+:Chọn nghiệp vụ Học vụ / Tài chính;
+fork
+  :Xếp lịch lớp học;
+  |Backend ScheduleConflictService|
+  :Khóa dòng lớp (FOR UPDATE);
+  :Kiểm tra Room.availability_issues()\n& trùng phòng / trùng GV (SchoolClass.overlaps_period);
+  if (Phòng bảo trì / thiếu chỗ?) then (Vi phạm)
+    :Trả HTTP 400 Bad Request;
+  elseif (Trùng lịch?) then (Xung đột)
+    :Trả HTTP 409 Conflict + ConflictAlertModal;
+  else (Hợp lệ)
+    :Lưu ClassSchedule & cập nhật FullCalendar;
+  endif
+fork again
+  |Giáo vụ (STAFF)|
+  :Ghi danh / Chuyển lớp / Thu - Hoàn - Hủy học phí;
+  |Backend Enrollment / TuitionService|
+  :Khóa dòng Class / Tuition (SELECT ... FOR UPDATE);
+  :Thực thi Domain invariant\n(ensure_can_enroll / apply_payment / reverse_payment);
+  if (Hợp lệ nghiệp vụ?) then (Có)
+    :Ghi bản ghi bất biến PaymentTransaction (PT/HT/HUY)\nvà commit toàn bộ trong IUnitOfWork;
+    :Trả phiếu giao dịch hỗ trợ in (@media print);
+  else (Vi phạm)
+    :Rollback IUnitOfWork & trả HTTP 400;
+  endif
+end fork
+
+stop
+@enduml

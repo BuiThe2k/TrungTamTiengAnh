@@ -1,0 +1,34 @@
+@startuml
+actor "Giáo vụ / Giảng viên / Học viên" as Actor
+participant "React UI\n(Roadmap / Gradebook)" as UI
+participant "Router /api/v1/ai\n(Async + RBAC/IDOR)" as Router
+participant "SlidingWindowRateLimiter\n(ai_limiter)" as Limiter
+participant "AICopilotService" as AISvc
+participant "IAIProvider\n(OpenAI / Fallback)" as Provider
+participant "RuleBasedFallbackAIProvider" as Fallback
+database "MySQL 8.0\n(ai_interaction_logs)" as DB
+
+Actor -> UI : Bấm "Tư vấn AI" / "Gợi ý nhận xét" / "Rủi ro lớp"
+UI -> Router : POST /ai/students/{sid}/roadmap-advice\nhoặc POST /ai/grades/{eid}/suggest-comment
+Router -> Router : Kiểm tra JWT, RBAC / current_student (IDOR)\n/ assert_can_manage_class
+Router -> AISvc : await suggest_roadmap(...) / suggest_grade_comment(...)
+AISvc -> Limiter : check("ai:user:{user_id}")
+alt Vượt AI_RATE_LIMIT_MAX trong cửa sổ thời gian
+  Limiter --> AISvc : retry_after > 0
+  AISvc --> Router : raise RateLimitError
+  Router --> UI : HTTP 429 Too Many Requests (Retry-After)
+else Hợp lệ quota
+  AISvc -> DB : Tổng hợp ngữ cảnh học vụ (Student, Course,\nLearningPath, Attendance, Grade, Tuition)
+  AISvc -> Provider : await complete(AIRequest)
+  alt Nhà cung cấp AI ngoài thành công
+    Provider --> AISvc : AIResponse (status=SUCCESS, token_usage, latency_ms)
+  else Timeout / Lỗi mạng / Chưa cấu hình API Key
+    AISvc -> Fallback : await complete(AIRequest)
+    Fallback --> AISvc : AIResponse (status=FALLBACK) + lưu error_message
+  end
+  AISvc -> DB : INSERT ai_interaction_logs & uow.commit()
+  AISvc --> Router : DTO kết quả + provider + status
+  Router --> UI : HTTP 200 OK
+  UI --> Actor : Hiển thị gợi ý (cho phép chỉnh sửa trước khi lưu)
+end
+@enduml

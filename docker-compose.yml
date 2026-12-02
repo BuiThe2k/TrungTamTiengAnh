@@ -1,0 +1,69 @@
+services:
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Yêu cầu đặt MYSQL_ROOT_PASSWORD trong .env}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-httt24}
+      MYSQL_USER: ${MYSQL_USER:-httt24_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Yêu cầu đặt MYSQL_PASSWORD trong .env}
+    ports:
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: [ "CMD", "mysqladmin", "ping", "-h", "localhost", "-u${MYSQL_USER:-httt24_app}", "-p${MYSQL_PASSWORD:?Yêu cầu đặt MYSQL_PASSWORD trong .env}" ]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ENV: ${ENV:-production}
+      DATABASE_URL: mysql+pymysql://${MYSQL_USER:-httt24_app}:${MYSQL_PASSWORD:?Yêu cầu đặt MYSQL_PASSWORD trong .env}@db:3306/${MYSQL_DATABASE:-httt24}?charset=utf8mb4
+      SECRET_KEY: ${SECRET_KEY:?Yêu cầu đặt SECRET_KEY trong .env}
+      CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:5173","http://localhost"]}
+      ALLOW_DEMO_LOGIN: ${ALLOW_DEMO_LOGIN:-false}
+      ALLOW_DEMO_SEED: ${ALLOW_DEMO_SEED:-false}
+      ALLOW_PUBLIC_REGISTER: ${ALLOW_PUBLIC_REGISTER:-false}
+      ALLOW_INITIAL_ADMIN_SETUP: ${ALLOW_INITIAL_ADMIN_SETUP:-false}
+      TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-false}
+      RATE_LIMIT_BACKEND: ${RATE_LIMIT_BACKEND:-database}
+      EXPOSE_DOCS: ${EXPOSE_DOCS:-false}
+      RUN_SEED: ${RUN_SEED:-false}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USE_SSL: ${SMTP_USE_SSL:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-no-reply@center.vn}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-Trung tâm Anh ngữ T&H}
+      AI_PROVIDER: ${AI_PROVIDER:-fallback}
+      AI_BASE_URL: ${AI_BASE_URL:-https://api.openai.com/v1}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./backend/logs:/app/logs
+    healthcheck:
+      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')" ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "5173:80"
+
+volumes:
+  mysql_data:
